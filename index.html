@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>Estudo de marketing</title>
+<meta name="description" content="App de estudo r&aacute;pido de marketing, em portugu&ecirc;s. Funciona sem internet."><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-180.png"><meta name="apple-mobile-web-app-title" content="Marketing"><meta name="theme-color" content="#1b74bf">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header><div class="in"><strong>Estudo de marketing</strong>
+<nav aria-label="Principal"><a href="#hoje">Hoje</a><a href="#materias">Matérias</a><a href="#rever">Rever<b id="nd" hidden></b></a><a href="#teste" id="nt" hidden>Teste</a></nav></div></header>
+<main id="app"></main>
+<footer class="in note" style="padding-block:20px 40px" id="sync">Progresso guardado neste navegador.</footer>
+<script src="ano1.js"></script><script src="ano2.js"></script><script src="ano3.js"></script><script src="novas.js"></script><script src="pasta.js"></script><script src="lacunas.js"></script><script src="tendencias.js"></script><script src="projetos.js"></script><script src="numeros.js"></script><script src="base.js"></script><script src="digital.js"></script><script src="negocio.js"></script><script src="estrategia.js"></script><script src="mundo.js"></script><script src="oficina.js"></script><script src="fundo.js"></script><script src="teste.js"></script><script src="copia.js"></script>
+<script>
+{
+const L=window.LICOES, by=Object.fromEntries(L.map(l=>[l.id,l])), $=s=>document.querySelector(s), app=$('#app');
+const ANOS={1:'Fundamentos de marketing e negócios',2:'Especialização e execução',3:'Estratégia, IA e mercado real'};
+const GAPS=[1,3,7,16,35]; // dias até à próxima revisão, por nível
+// esquemas que não são uma sequência: listas lado a lado e contas
+const LISTAS=new Set('a1-1 a1-3 a1-4 a1-9 a2-6 a2-10 a3-1 a3-2 a3-6 a3-8 a3-9 a3-10 a3-11 a3-14'.split(' ')),CONTAS=new Set('a1-5 a2-3c a2-8 a3-3'.split(' '));
+const B=window.LIVROS,bk=Object.fromEntries(B.map(b=>[b.id,b]));
+const KEY='estudo-marketing-v1';
+let P={},Q=null,pick=null,flt={y:0,q:''},db=null,uid=null,shown='';
+try{P=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const day=(n=0,d=new Date())=>{d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-')};
+const mins=l=>{const w=[l.h,...l.v,...l.s.flat(),l.e,l.p,...l.q.flat(2)].join(' ').split(/\s+/).length;return Math.min(5,Math.max(2,Math.round(w/190)))};
+const isDone=l=>!!P[l.id]?.done, isDue=l=>isDone(l)&&P[l.id].due<=day();
+const due=()=>L.filter(isDue).sort((a,b)=>P[a.id].due<P[b.id].due?-1:1);
+const activeDays=()=>new Set(Object.values(P).flatMap(x=>x.days||[]));
+const streak=()=>{const s=activeDays();let n=0,k=s.has(day())?0:-1;while(s.has(day(k))){n++;k--}return n};
+const plural=(n,a,b)=>n===1?a:b;
+
+/* guardar: neste navegador e, quando disponível, na conta */
+let chain=Promise.resolve();
+const local=()=>{try{localStorage.setItem(KEY,JSON.stringify(P))}catch{}};
+const status=t=>{$('#sync').textContent=t};
+const push=id=>{if(!db)return;chain=chain.then(()=>db.doc('data/users/'+uid+'/'+id).set(JSON.parse(JSON.stringify(P[id])))).then(()=>status('Progresso guardado na tua conta, disponível no computador e no telemóvel.')).catch(()=>status('O progresso está guardado neste navegador.'))};
+const save=(id,x)=>{P[id]={...P[id],...x,u:Date.now()};local();push(id)};
+async function connect(){
+  if(!window.claude?.use)return;
+  try{
+    const [d,u]=await Promise.all([claude.use('db'),claude.use('user')]);
+    if(!d||!u)return;
+    uid=await u.id();if(!uid)return;
+    let first=true;
+    d.collection('data/users/'+uid).onSnapshot(s=>{
+      const seen={};let ch=false;
+      s.docs.forEach(x=>{const r=x.data();seen[x.id]=r.u||0;if(by[x.id]&&(r.u||0)>(P[x.id]?.u||0)){P[x.id]={...r};ch=true}});
+      if(ch){local();if(!by[shown]&&shown!=='teste'&&!$('#c-cod')?.value)render(true);else badge()}
+      if(!s.metadata?.fromCache&&first){first=false;db=d;status('Progresso guardado na tua conta, disponível no computador e no telemóvel.');
+        for(const id in P)if((P[id].u||0)>(seen[id]||0))push(id)}
+    },()=>status('O progresso está guardado neste navegador.'));
+  }catch{}
+}
+
+/* vistas */
+const badge=()=>{const n=due().length;$('#nd').hidden=!n;$('#nd').textContent=n};
+const item=l=>{const p=P[l.id];return `<a class="item" href="#${l.id}"><div><b>${l.t}</b><span>${l.d}</span></div>${isDue(l)?'<em class="due">Rever hoje</em>':isDone(l)?`<em class="ok">Feita, ${p.score}/${l.q.length}</em>`:`<em>${mins(l)} min</em>`}</a>`};
+const suggestion=()=>by[pick]||L.find(l=>!isDone(l))||L[new Date().getDate()%L.length];
+
+function hoje(){
+  const l=suggestion(),n=L.filter(isDone).length,r=due().length,s=streak(),rest=L.filter(x=>!isDone(x)&&x!==l).slice(0,6);
+  return `<div class="scene"><svg viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 300V170h70v-50h80v70h50V80h26V52h8v28h36v100h70v-40q50-46 100 0v60h80V96h90v84h60v-60l70-40v110h60V60h90v130h50v-50h80v-44h70v84h60v120z"/></svg>
+  <div class="in"><div class="bill"><div class="lamps"><i></i><i></i><i></i></div><div class="face"><p class="d">${isDone(l)?'Para recordar':'Conceito de hoje'}: ${l.d}</p><h1>${l.t}</h1><p class="h">${l.h}</p>
+  <div class="row"><a class="btn" href="#${l.id}">Começar, ${mins(l)} minutos</a><button class="btn alt" id="outro">Outro conceito</button></div></div><div class="legs"><i></i><i></i></div></div></div></div>
+  <div class="stats"><div class="in"><div><b>${n}/${L.length}</b><span>lições feitas</span></div><div><b>${s}</b><span>${plural(s,'dia seguido','dias seguidos')}</span></div><div><b>${r}</b><span>para rever hoje</span></div></div></div>
+  <div class="in"><section class="sec">${r?`<div class="head row"><h2>${plural(r,'Uma lição pede','Há lições a pedir')} revisão</h2><a class="btn" href="#rever">Rever agora</a></div>`:''}
+  ${rest.length?`<h2>A seguir no teu percurso</h2><div class="two list">${rest.map(item).join('')}</div>`:'<h2>Fizeste todas as lições. Agora é manter viva a memória com as revisões.</h2>'}</section></div>`;
+}
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function lista(){
+  const q=norm(flt.q.trim());
+  const html=[1,2,3].filter(y=>!flt.y||flt.y===y).map(y=>{const all=L.filter(l=>l.y===y),n=all.filter(isDone).length,
+    f=all.filter(l=>!q||norm([l.t,l.d,l.h,...l.v,...l.s.flat(),...(l.x||[]),bk[l.b]?.t||'',bk[l.b]?.a||''].join(' ')).includes(q));
+    return f.length?`<div class="year"><h2>Ano ${y}: ${ANOS[y]}</h2><p class="note" style="margin-top:8px">${n} de ${all.length} lições feitas</p><div class="bar"><i style="width:${n/all.length*100}%"></i></div><div class="two list">${f.map(item).join('')}</div></div>`:''}).join('');
+  return html||'<p style="margin-top:30px">Nenhuma lição com essa palavra. Experimenta um termo mais curto, como "preço" ou "marca".</p>';
+}
+const materias=()=>`<div class="in"><section class="sec"><h1>Matérias</h1><div class="tools"><input id="busca" type="search" placeholder="Procurar um conceito" aria-label="Procurar um conceito">${[0,1,2,3].map(y=>`<button class="chip" data-y="${y}" aria-pressed="${flt.y===y}">${y?'Ano '+y:'Todos'}</button>`).join('')}</div><div id="lista">${lista()}</div></section></div>`;
+function rever(){
+  const d=due(),s=activeDays(),fut=L.filter(l=>isDone(l)&&!isDue(l)).sort((a,b)=>P[a.id].due<P[b.id].due?-1:1),notes=L.filter(l=>P[l.id]?.note?.trim());
+  const week=[-6,-5,-4,-3,-2,-1,0].map(k=>{const x=new Date();x.setDate(x.getDate()+k);return `<div class="${s.has(day(k))?'on':''} ${k?'':'now'}"><i></i>${['dom','seg','ter','qua','qui','sex','sáb'][x.getDay()]}</div>`}).join('');
+  const when=i=>{const[a,b,c]=P[i].due.split('-');return c+'/'+b};
+  return `<div class="in"><section class="sec"><h1>Rever</h1><p style="margin:12px 0 26px;max-width:62ch">Cada lição volta quando estás quase a esquecê-la: 1, 3, 7, 16 e 35 dias depois. Se falhares mais de uma pergunta, volta no dia seguinte.</p>
+  ${d.length?`<div class="list">${d.map(l=>`<a class="item" href="#${l.id}" data-rev="${l.id}"><div><b>${l.t}</b><span>${l.d}</span></div><em class="due">Só perguntas</em></a>`).join('')}</div>`:`<div class="row"><h3>${fut.length?'Nada para rever hoje.':'As revisões aparecem aqui depois da primeira lição.'}</h3><a class="btn" href="#${suggestion().id}">Aprender um conceito</a></div>`}
+  <h2 style="margin-top:44px">Os últimos sete dias</h2><div class="week">${week}</div>
+  ${fut.length?`<h2 style="margin:44px 0 18px">Próximas revisões</h2><div class="two list">${fut.map(l=>`<a class="item" href="#${l.id}"><div><b>${l.t}</b><span>${l.d}</span></div><em>${when(l.id)}</em></a>`).join('')}</div>`:''}
+  ${notes.length?`<h2 style="margin:44px 0 18px">As tuas notas</h2><div class="list">${notes.map(l=>`<a class="item" href="#${l.id}"><div><b>${l.t}</b><span data-note="${l.id}" style="white-space:pre-line"></span></div></a>`).join('')}</div>`:''}${COPIA.html}</section></div>`;
+}
+const fontes=l=>{const b=bk[l.b];return `<div class="src"><h3>Fontes</h3>${l.g?'<p>Texto base escrito com conhecimento geral. Para confirmar e continuar a ler:</p>':''}${l.f?`<ul>${l.f.map(([n,u])=>`<li>${u?`<a href="${u}" target="_blank" rel="noopener">${n}</a>`:n}</li>`).join('')}</ul>`:''}${b?`<p>Livro de referência: <cite>${b.t}</cite>, ${b.a}. ${b.base}</p>`:''}</div>`};
+const fundo=l=>l.x?`<details class="mais"><summary>Vai mais fundo</summary><div><p>${l.x[0]}</p><h3>Erro comum</h3><p>${l.x[1]}</p></div></details>`:'';
+function licao(l){
+  const only=Q?.id===l.id&&Q.only;
+  return `<div class="top"><div class="in"><a class="back" href="#${only?'rever':'materias'}">← ${only?'Revisões':'Todas as matérias'}</a><small>Ano ${l.y}, ${l.d}</small><h1>${l.t}</h1>${only?'':`<p class="h">${l.h}</p><ol class="flow ${l.k==='lista'||LISTAS.has(l.id)?'flat':l.k==='conta'||CONTAS.has(l.id)?'flat sum':''} n${l.v.length}">${l.v.map(x=>{const[a,b]=x.split('|');return `<li><b>${a}</b><span>${b}</span></li>`}).join('')}</ol>`}</div></div>
+  <div class="in body">${only?'':l.s.map(([a,b])=>`<h3>${a}</h3><p>${b}</p>`).join('')+`<div class="pair"><div><h3>Exemplo</h3><p>${l.e}</p></div><div><h3>Faz tu</h3><p>${l.p}</p></div></div>`+fundo(l)}
+  <div class="quiz" id="quiz" aria-live="polite"></div>
+  <label class="n" for="nota">As minhas notas</label><textarea id="nota" placeholder="Escreve por palavras tuas. Guarda sozinho."></textarea>${only?"":fontes(l)}</div>`;
+}
+const shuffle=a=>{a=[...a];for(let i=a.length;i>1;){const j=Math.random()*i--|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const start=(id,only)=>{Q={id,only:!!only,i:0,ans:[],sel:null,end:false,ord:by[id].q.map(()=>shuffle([0,1,2])),on:!!only}};
+function quiz(){
+  const el=$('#quiz');if(!el||!Q)return;const l=by[Q.id],n=l.q.length;
+  if(!Q.on){el.innerHTML=`<h2>Ficou claro? São ${n} perguntas rápidas.</h2><button class="btn" id="go">Começar o questionário</button>`;return}
+  const dots=`<div class="dots" aria-hidden="true">${l.q.map((_,i)=>`<i class="${i in Q.ans?(Q.ans[i]?'y':'n'):i===Q.i?'c':''}"></i>`).join('')}</div>`;
+  if(Q.end){
+    const s=Q.ans.filter(Boolean).length,p=P[l.id],next=due().find(x=>x.id!==l.id),nx=Q.only&&next?next:L.find(x=>!isDone(x)),g=GAPS[p.box];
+    el.innerHTML=`${dots}<div class="big">${s}/${n}</div><h2 style="margin-top:12px">${s===n?'Tudo certo. Este conceito é teu.':s>=n-1?'Muito bem, falta só um pormenor.':'Vale a pena ler outra vez.'}</h2><p class="why">Volta a aparecer nas revisões ${g===1?'amanhã':'daqui a '+g+' dias'}.</p><div class="row">${nx?`<a class="btn" href="#${nx.id}" ${Q.only&&next?`data-rev="${nx.id}"`:''}>${Q.only&&next?'Próxima revisão':'Próximo'}: ${nx.t}</a>`:''}<button class="btn alt" id="again">${Q.only?'Reler a lição':'Repetir as perguntas'}</button></div>`;return}
+  const q=l.q[Q.i],o=Q.ord[Q.i],a=Q.sel!==null;
+  el.innerHTML=`${dots}<h2>${q[0]}</h2>${o.map((k,i)=>`<button class="op ${a?(k===0?'y':k===Q.sel?'n':''):''}" data-k="${k}" ${a?'disabled':''}><kbd>${i+1}</kbd><span>${q[1][k]}</span>${a&&k===0?'<u>Certa</u>':a&&k===Q.sel?'<u>A tua</u>':''}</button>`).join('')}${a?`<p class="why"><b>${Q.sel===0?'Certo.':'Ainda não.'}</b> ${q[2]}</p><button class="btn" id="next">${Q.i<n-1?'Pergunta seguinte':'Ver resultado'}</button>`:''}`;
+}
+const answer=k=>{if(!Q?.on||Q.end||Q.sel!==null)return;Q.sel=k;Q.ans[Q.i]=k===0;quiz();snap();$('#next')?.focus({preventScroll:true});$('#next')?.scrollIntoView({block:'nearest'})};
+function next(){
+  if(Q.i<by[Q.id].q.length-1){Q.i++;Q.sel=null}
+  else{
+    const s=Q.ans.filter(Boolean).length,p=P[Q.id]||{},t=day(),good=s>=by[Q.id].q.length-1;
+    // só sobe de nível na primeira vez ou quando a revisão já era devida
+    const box=!good?0:!p.done?0:p.due<=t?Math.min(GAPS.length-1,(p.box||0)+1):(p.box||0);
+    save(Q.id,{done:p.done||t,score:s,box,due:day(GAPS[box]),days:[...new Set([...(p.days||[]),t])]});
+    if(pick===Q.id)pick=null;Q.end=true;badge();
+  }
+  quiz();snap();$('#quiz').scrollIntoView({block:'nearest'});
+}
+const snap=()=>{try{window.claude?.hot?.snapshot(()=>({Q,pick,flt}))}catch{}};
+let revNext=null,noteT;
+function flushNote(){if(noteT){clearTimeout(noteT.t);const n=noteT;noteT=null;save(n.id,{note:n.v})}}
+function render(keep){
+  let h=location.hash.slice(1)||'hoje';if(!by[h]&&!['hoje','materias','rever','teste'].includes(h))h='hoje';
+  if(keep&&h==='materias'&&$('#lista')){$('#lista').innerHTML=lista();badge();return}
+  flushNote();
+  if(by[h]&&(Q?.id!==h||revNext===h||(shown&&shown!==h&&(Q.end||Q.only))))start(h,revNext===h);
+  revNext=null;shown=h;
+  app.innerHTML=by[h]?licao(by[h]):{hoje,materias,rever,teste:TESTE.html}[h]();
+  document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==='#'+(by[h]?(Q.only?'rever':'materias'):h)?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  if(by[h]){quiz();$('#nota').value=P[h]?.note||''}
+  if(h==='materias')$('#busca').value=flt.q;
+  if(h==='teste'){TESTE.abrir();TESTE.preencher()}
+  document.querySelectorAll('[data-note]').forEach(e=>{e.textContent=P[e.dataset.note].note});
+  badge();if(!keep)scrollTo(0,0);snap();
+}
+addEventListener('hashchange',()=>render());
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button,a');if(!b)return;
+  if(b.dataset.rev){revNext=b.dataset.rev;if(location.hash==='#'+revNext)render()}
+  else if(b.id==='outro'){const c=suggestion().id,f=L.filter(l=>l.id!==c&&!isDone(l)),a=f.length?f:L.filter(l=>l.id!==c);pick=a[Math.random()*a.length|0].id;render(true);$('#outro').focus({preventScroll:true})}
+  else if(b.dataset.y){flt.y=+b.dataset.y;document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',+c.dataset.y===flt.y));$('#lista').innerHTML=lista();snap()}
+  else if(b.id==='go'){Q.on=true;quiz();snap()}
+  else if(b.id==='next')next();
+  else if(b.id==='again'){const o=Q.only;start(Q.id);if(o)render();else{Q.on=true;quiz()}}
+  else if(b.dataset.k)answer(+b.dataset.k);
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='busca'){flt.q=e.target.value;$('#lista').innerHTML=lista();snap()}
+  if(e.target.id==='nota'){if(noteT)clearTimeout(noteT.t);noteT={id:shown,v:e.target.value,t:setTimeout(flushNote,900)}}
+});
+document.addEventListener('focusout',e=>{if(e.target.id==='nota')flushNote()});
+addEventListener('pagehide',flushNote);
+addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey||!by[shown]||!Q?.on)return;if('123'.includes(e.key)&&Q.sel===null)answer(Q.ord[Q.i][e.key-1])});
+const boot=d=>{if(d?.Q&&by[d.Q.id])Q=d.Q;if(d?.flt)flt=d.flt;if(d?.pick)pick=d.pick;render()};
+if(window.claude?.hot?.ready)claude.hot.ready(boot);else boot(window.claude?.hot?.data);
+window.APP={ler:()=>P,mostrar:()=>render(true),juntar(o){let n=0;for(const id in o)if(by[id]&&o[id].u>(P[id]?.u||0)){P[id]=o[id];push(id);n++}local();return n}};
+connect();
+}
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});if(matchMedia('(display-mode: standalone)').matches)navigator.storage?.persist?.()</script>
+</body>
+</html>
